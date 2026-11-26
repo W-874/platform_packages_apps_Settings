@@ -19,9 +19,15 @@ package com.android.settings.bluetooth;
 import static android.media.Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_MULTICHANNEL;
 import static android.media.Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
 
+import static com.android.settings.bluetooth.BluetoothDetailsSpatialAudioController.MODE_FIXED;
+import static com.android.settings.bluetooth.BluetoothDetailsSpatialAudioController.MODE_OFF;
+import static com.android.settings.bluetooth.BluetoothDetailsSpatialAudioController.MODE_TRACKED;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,15 +43,13 @@ import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.preference.PreferenceCategory;
-import androidx.preference.TwoStatePreference;
 
 import com.android.settings.testutils.FakeFeatureFactory;
 import com.android.settingslib.bluetooth.A2dpProfile;
 import com.android.settingslib.bluetooth.LeAudioProfile;
 import com.android.settingslib.core.lifecycle.Lifecycle;
 import com.android.settingslib.flags.Flags;
-
-import com.google.common.collect.ImmutableList;
+import com.android.settingslib.widget.SegmentedButtonPreference;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -55,9 +59,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
-import org.robolectric.shadows.ShadowLooper;
 
-import java.util.ArrayList;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -65,13 +67,12 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
     private static final String MAC_ADDRESS = "04:52:C7:0B:D8:3C";
-    private static final String KEY_SPATIAL_AUDIO = "spatial_audio";
-    private static final String KEY_HEAD_TRACKING = "head_tracking";
 
     @Mock private AudioManager mAudioManager;
     @Mock private Spatializer mSpatializer;
     @Mock private Lifecycle mSpatialAudioLifecycle;
     @Mock private PreferenceCategory mProfilesContainer;
+    @Mock private SegmentedButtonPreference mSpatialAudioPref;
     @Mock private BluetoothDevice mBluetoothDevice;
     @Mock private A2dpProfile mA2dpProfile;
     @Mock private LeAudioProfile mLeAudioProfile;
@@ -79,8 +80,6 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
     private AudioDeviceAttributes mAvailableDevice;
 
     private BluetoothDetailsSpatialAudioController mController;
-    private TwoStatePreference mSpatialAudioPref;
-    private TwoStatePreference mHeadTrackingPref;
     private FakeFeatureFactory mFeatureFactory;
 
     @Before
@@ -98,7 +97,6 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
         when(mA2dpProfile.isEnabled(mBluetoothDevice)).thenReturn(true);
         when(mA2dpProfile.getProfileId()).thenReturn(BluetoothProfile.A2DP);
         when(mLeAudioProfile.getProfileId()).thenReturn(BluetoothProfile.LE_AUDIO);
-        when(mBluetoothDevice.getAnonymizedAddress()).thenReturn(MAC_ADDRESS);
         when(mFeatureFactory.getBluetoothFeatureProvider().getSpatializer(mContext))
                 .thenReturn(mSpatializer);
 
@@ -106,18 +104,16 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
                 new BluetoothDetailsSpatialAudioController(
                         mContext, mFragment, mCachedDevice, mSpatialAudioLifecycle);
         mController.mProfilesContainer = mProfilesContainer;
+        mController.mSpatialAudioPreference = mSpatialAudioPref;
 
-        mSpatialAudioPref = mController.createSpatialAudioPreference(mContext);
-        mHeadTrackingPref = mController.createHeadTrackingPreference(mContext);
-
-        when(mProfilesContainer.findPreference(KEY_SPATIAL_AUDIO)).thenReturn(mSpatialAudioPref);
-        when(mProfilesContainer.findPreference(KEY_HEAD_TRACKING)).thenReturn(mHeadTrackingPref);
-
+        when(mSpatializer.getImmersiveAudioLevel())
+                .thenReturn(SPATIALIZER_IMMERSIVE_LEVEL_MULTICHANNEL);
         mAvailableDevice =
                 new AudioDeviceAttributes(
                         AudioDeviceAttributes.ROLE_OUTPUT,
                         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                         MAC_ADDRESS);
+        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(true);
     }
 
     @Test
@@ -134,157 +130,59 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
     }
 
     @Test
-    public void refresh_spatialAudioIsTurnedOn_checksSpatialAudioPreference() {
-        List<AudioDeviceAttributes> compatibleAudioDevices = new ArrayList<>();
-        mController.setAvailableDevice(mAvailableDevice);
-        compatibleAudioDevices.add(mController.mAudioDevice);
-        when(mSpatializer.isAvailableForDevice(mController.mAudioDevice)).thenReturn(true);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(compatibleAudioDevices);
+    public void refresh_unavailableForThisDevice_hidesSpatialAudioGroup() {
+        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(false);
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
 
-        assertThat(mSpatialAudioPref.isChecked()).isTrue();
+        verify(mProfilesContainer).setVisible(false);
     }
 
     @Test
-    public void refresh_spatialAudioIsTurnedOff_unchecksSpatialAudioPreference() {
-        List<AudioDeviceAttributes> compatibleAudioDevices = new ArrayList<>();
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(compatibleAudioDevices);
-
-        mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        assertThat(mSpatialAudioPref.isChecked()).isFalse();
-    }
-
-    @Test
-    public void refresh_spatialAudioOnAndHeadTrackingIsAvailable_showsHeadTrackingPreference() {
-        List<AudioDeviceAttributes> compatibleAudioDevices = new ArrayList<>();
-        compatibleAudioDevices.add(mController.mAudioDevice);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(compatibleAudioDevices);
-        when(mSpatializer.hasHeadTracker(mController.mAudioDevice)).thenReturn(true);
-
-        mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        assertThat(mHeadTrackingPref.isVisible()).isTrue();
-    }
-
-    @Test
-    public void refresh_spatialAudioOnHeadTrackingOff_recordMetrics() {
-        mController.setAvailableDevice(mAvailableDevice);
-        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.getCompatibleAudioDevices())
-                .thenReturn(ImmutableList.of(mAvailableDevice));
-        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.isHeadTrackerEnabled(mController.mAudioDevice)).thenReturn(false);
-
-        mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TRIGGERED,
-                        true);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TRIGGERED,
-                        false);
-    }
-
-    @Test
-    public void refresh_spatialAudioOff_recordMetrics() {
-        mController.setAvailableDevice(mAvailableDevice);
-        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(ImmutableList.of());
-        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.isHeadTrackerEnabled(mController.mAudioDevice)).thenReturn(false);
-
-        mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TRIGGERED,
-                        false);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TRIGGERED,
-                        false);
-    }
-
-    @Test
-    public void refresh_spatialAudioOnAndHeadTrackingIsNotAvailable_hidesHeadTrackingPreference() {
-        mController.setAvailableDevice(mAvailableDevice);
-        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.getCompatibleAudioDevices())
-                .thenReturn(ImmutableList.of(mAvailableDevice));
-        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(false);
-
-        mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        assertThat(mHeadTrackingPref.isVisible()).isFalse();
-    }
-
-    @Test
-    public void refresh_spatialAudioOff_hidesHeadTrackingPreference() {
-        mController.setAvailableDevice(mAvailableDevice);
-        when(mSpatializer.isAvailableForDevice(mAvailableDevice)).thenReturn(true);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(ImmutableList.of());
+    public void refresh_offWithTracker_showsTrackedOptionAndSelectsOff() {
         when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
 
-        assertThat(mHeadTrackingPref.isVisible()).isFalse();
+        verify(mProfilesContainer).setVisible(true);
+        verify(mSpatialAudioPref).setButtonVisibility(MODE_TRACKED, true);
+        verify(mSpatialAudioPref).setCheckedIndex(MODE_OFF);
+        verify(mFeatureFactory.metricsFeatureProvider).action(mContext,
+                SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TRIGGERED, false);
     }
 
     @Test
-    public void refresh_headTrackingIsTurnedOn_checksHeadTrackingPreference() {
-        List<AudioDeviceAttributes> compatibleAudioDevices = new ArrayList<>();
-        mController.setAvailableDevice(mAvailableDevice);
-        compatibleAudioDevices.add(mController.mAudioDevice);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(compatibleAudioDevices);
-        when(mSpatializer.isAvailableForDevice(mController.mAudioDevice)).thenReturn(true);
-        when(mSpatializer.hasHeadTracker(mController.mAudioDevice)).thenReturn(true);
-        when(mSpatializer.isHeadTrackerEnabled(mController.mAudioDevice)).thenReturn(true);
+    public void refresh_enabledWithoutTracker_selectsFixedAndHidesTrackedOption() {
+        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(List.of(mAvailableDevice));
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
 
-        assertThat(mHeadTrackingPref.isChecked()).isTrue();
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TRIGGERED,
-                        true);
+        verify(mSpatialAudioPref).setCheckedIndex(MODE_FIXED);
+        verify(mSpatialAudioPref).setButtonVisibility(MODE_TRACKED, false);
     }
 
     @Test
-    public void refresh_headTrackingIsTurnedOff_unchecksHeadTrackingPreference() {
-        List<AudioDeviceAttributes> compatibleAudioDevices = new ArrayList<>();
-        mController.setAvailableDevice(mAvailableDevice);
-        compatibleAudioDevices.add(mController.mAudioDevice);
-        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(compatibleAudioDevices);
-        when(mSpatializer.isAvailableForDevice(mController.mAudioDevice)).thenReturn(true);
-        when(mSpatializer.hasHeadTracker(mController.mAudioDevice)).thenReturn(true);
-        when(mSpatializer.isHeadTrackerEnabled(mController.mAudioDevice)).thenReturn(false);
+    public void refresh_tracksOnlyWhenDeviceAndTrackerAreBothEnabled() {
+        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(List.of(mAvailableDevice));
+        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
+        when(mSpatializer.isHeadTrackerEnabled(mAvailableDevice)).thenReturn(true);
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
 
-        assertThat(mHeadTrackingPref.isChecked()).isFalse();
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TRIGGERED,
-                        false);
+        verify(mSpatialAudioPref).setCheckedIndex(MODE_TRACKED);
+        verify(mFeatureFactory.metricsFeatureProvider).action(mContext,
+                SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TRIGGERED, true);
+    }
+
+    @Test
+    public void refresh_otherBluetoothAddressDoesNotEnableThisDevice() {
+        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(List.of(
+                new AudioDeviceAttributes(AudioDeviceAttributes.ROLE_OUTPUT,
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "00:11:22:33:44:55")));
+
+        mController.refresh();
+
+        verify(mSpatialAudioPref).setCheckedIndex(MODE_OFF);
     }
 
     @Test
@@ -297,9 +195,8 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
         when(mSpatializer.isAvailableForDevice(any())).thenReturn(true);
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        assertThat(mController.mAudioDevice.getType()).isEqualTo(AudioDeviceInfo.TYPE_BLE_HEADSET);
+        verify(mSpatializer).hasHeadTracker(new AudioDeviceAttributes(
+                AudioDeviceAttributes.ROLE_OUTPUT, AudioDeviceInfo.TYPE_BLE_HEADSET, MAC_ADDRESS));
     }
 
     @Test
@@ -312,60 +209,63 @@ public class BluetoothDetailsSpatialAudioControllerTest extends BluetoothDetails
         when(mSpatializer.isAvailableForDevice(any())).thenReturn(true);
 
         mController.refresh();
-        ShadowLooper.idleMainLooper();
-
-        assertThat(mController.mAudioDevice.getType()).isEqualTo(AudioDeviceInfo.TYPE_BLE_SPEAKER);
+        verify(mSpatializer).hasHeadTracker(new AudioDeviceAttributes(
+                AudioDeviceAttributes.ROLE_OUTPUT, AudioDeviceInfo.TYPE_BLE_SPEAKER, MAC_ADDRESS));
     }
 
     @Test
-    public void turnedOnSpatialAudio_invokesAddCompatibleAudioDevice() {
-        mController.setAvailableDevice(mAvailableDevice);
-        mSpatialAudioPref.setChecked(true);
-        mController.onPreferenceClick(mSpatialAudioPref);
-        verify(mSpatializer).addCompatibleAudioDevice(mController.mAudioDevice);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TOGGLE_CLICKED,
-                        true);
+    public void selectFixed_enablesSpatialWithoutWritingUnsupportedTracker() {
+        mController.selectMode(MODE_FIXED);
+
+        verify(mSpatializer).addCompatibleAudioDevice(mAvailableDevice);
+        verify(mSpatializer, never()).setHeadTrackerEnabled(anyBoolean(), any());
+        verify(mFeatureFactory.metricsFeatureProvider).action(mContext,
+                SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TOGGLE_CLICKED, true);
     }
 
     @Test
-    public void turnedOffSpatialAudio_invokesRemoveCompatibleAudioDevice() {
-        mController.setAvailableDevice(mAvailableDevice);
-        mSpatialAudioPref.setChecked(false);
-        mController.onPreferenceClick(mSpatialAudioPref);
-        verify(mSpatializer).removeCompatibleAudioDevice(mController.mAudioDevice);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_SPATIAL_AUDIO_TOGGLE_CLICKED,
-                        false);
+    public void selectFixed_disablesTrackerWithoutChangingSpatialAudio() {
+        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(List.of(mAvailableDevice));
+        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
+        when(mSpatializer.isHeadTrackerEnabled(mAvailableDevice)).thenReturn(true);
+
+        mController.selectMode(MODE_FIXED);
+
+        verify(mSpatializer).setHeadTrackerEnabled(false, mAvailableDevice);
+        verify(mSpatializer, never()).addCompatibleAudioDevice(any());
+        verify(mSpatializer, never()).removeCompatibleAudioDevice(any());
     }
 
     @Test
-    public void turnedOnHeadTracking_invokesSetHeadTrackerEnabled_setsTrue() {
-        mController.setAvailableDevice(mAvailableDevice);
-        mHeadTrackingPref.setChecked(true);
-        mController.onPreferenceClick(mHeadTrackingPref);
-        verify(mSpatializer).setHeadTrackerEnabled(true, mController.mAudioDevice);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TOGGLE_CLICKED,
-                        true);
+    public void selectTracked_enablesSpatialAndTracker() {
+        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
+
+        mController.selectMode(MODE_TRACKED);
+
+        verify(mSpatializer).addCompatibleAudioDevice(mAvailableDevice);
+        verify(mSpatializer).setHeadTrackerEnabled(true, mAvailableDevice);
+        verify(mFeatureFactory.metricsFeatureProvider).action(mContext,
+                SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TOGGLE_CLICKED, true);
     }
 
     @Test
-    public void turnedOffHeadTracking_invokesSetHeadTrackerEnabled_setsFalse() {
-        mController.setAvailableDevice(mAvailableDevice);
-        mHeadTrackingPref.setChecked(false);
-        mController.onPreferenceClick(mHeadTrackingPref);
-        verify(mSpatializer).setHeadTrackerEnabled(false, mController.mAudioDevice);
-        verify(mFeatureFactory.metricsFeatureProvider)
-                .action(
-                        mContext,
-                        SettingsEnums.ACTION_BLUETOOTH_DEVICE_DETAILS_HEAD_TRACKING_TOGGLE_CLICKED,
-                        false);
+    public void selectTracked_withoutFrameworkTracker_doesNotChangeEitherSetting() {
+        mController.selectMode(MODE_TRACKED);
+
+        verify(mSpatializer, never()).addCompatibleAudioDevice(any());
+        verify(mSpatializer, never()).setHeadTrackerEnabled(anyBoolean(), any());
+        verify(mSpatialAudioPref).setCheckedIndex(MODE_OFF);
+    }
+
+    @Test
+    public void selectOff_disablesSpatialAndTracker() {
+        when(mSpatializer.getCompatibleAudioDevices()).thenReturn(List.of(mAvailableDevice));
+        when(mSpatializer.hasHeadTracker(mAvailableDevice)).thenReturn(true);
+        when(mSpatializer.isHeadTrackerEnabled(mAvailableDevice)).thenReturn(true);
+
+        mController.selectMode(MODE_OFF);
+
+        verify(mSpatializer).setHeadTrackerEnabled(false, mAvailableDevice);
+        verify(mSpatializer).removeCompatibleAudioDevice(mAvailableDevice);
     }
 }

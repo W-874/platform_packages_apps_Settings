@@ -80,8 +80,9 @@
         android:key="bluetooth_audio_device_type_group"
         android:featureFlag="!com.android.settings.flags.enable_bluetooth_settings_expressive_design_read_only"/>
 
-    <com.android.settingslib.widget.ChainedPreferenceGroup
-        android:key="spatial_audio_group"/>
+    <PreferenceCategory
+        android:key="spatial_audio_group"
+        android:title="@string/spatial_audio_multi_toggle_title" />
 
     <com.android.settingslib.widget.ChainedPreferenceGroup
         android:key="bluetooth_profiles"/>
