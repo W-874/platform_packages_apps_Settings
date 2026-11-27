@@ -53,4 +53,16 @@ public class BluetoothFeatureProviderImplTest {
         final Uri uri = mBluetoothFeatureProvider.getBluetoothDeviceSettingsUri(mBluetoothDevice);
         assertThat(uri.toString()).isEqualTo(SETTINGS_URI);
     }
+
+    @Test
+    public void getBluetoothDeviceSettingsUri_ignoresRetiredBtHelperShortcut() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_ENHANCED_SETTINGS_UI_URI))
+                .thenReturn("content://com.android.bluetooth.bthelper.sliceprovider/bthelper"
+                        .getBytes(), new byte[0]);
+
+        assertThat(mBluetoothFeatureProvider.getBluetoothDeviceSettingsUri(mBluetoothDevice))
+                .isNull();
+        assertThat(mBluetoothFeatureProvider.getBluetoothDeviceSettingsUri(mBluetoothDevice))
+                .isNull();
+    }
 }

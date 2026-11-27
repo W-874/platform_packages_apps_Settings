@@ -17,6 +17,7 @@ package com.android.settings.bluetooth
 
 import android.bluetooth.BluetoothDevice
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.media.AudioManager
 import android.media.Spatializer
@@ -35,8 +36,14 @@ import kotlinx.coroutines.Dispatchers
 /** Impl of [BluetoothFeatureProvider] */
 open class BluetoothFeatureProviderImpl : BluetoothFeatureProvider {
     override fun getBluetoothDeviceSettingsUri(bluetoothDevice: BluetoothDevice): Uri? {
-        val uriByte = bluetoothDevice.getMetadata(BluetoothDevice.METADATA_ENHANCED_SETTINGS_UI_URI)
-        return uriByte?.let { Uri.parse(String(it)) }
+        val metadata = bluetoothDevice.getMetadata(BluetoothDevice.METADATA_ENHANCED_SETTINGS_UI_URI)
+        if (metadata == null || metadata.isEmpty()) return null
+        val uri = Uri.parse(metadata.decodeToString())
+        // Paired devices can still carry the adapter URI after an OTA.
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT &&
+            uri.authority == "com.android.bluetooth.bthelper.sliceprovider"
+        ) return null
+        return uri
     }
 
     override fun getRelatedTools(): List<ComponentName>? {
