@@ -55,6 +55,8 @@ import com.android.settingslib.widget.ChainedPreferenceGroup
 import com.android.settingslib.widget.SegmentedButtonPreference
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -117,6 +119,9 @@ class BluetoothDetailsConfigurableFragmentTest {
             .thenReturn(cachedDevice)
         whenever(featureFactory.bluetoothFeatureProvider.getDeviceSettingRepository(any(), any()))
             .thenReturn(repository)
+        whenever(repository.observeDeviceSettingsConfig(cachedDevice)).thenAnswer {
+            flow { emit(repository.getDeviceSettingsConfig(cachedDevice)) }
+        }
     }
 
     @Test
@@ -195,6 +200,21 @@ class BluetoothDetailsConfigurableFragmentTest {
 
             assertThat(getDisplayedKeys()).containsExactly("key2")
         }
+    }
+
+    @Test
+    fun lateConfigAddsAndRemovesRowsWithoutReopening() = buildFragment {
+        val config = MutableStateFlow<DeviceSettingConfigModel?>(null)
+        whenever(repository.observeDeviceSettingsConfig(cachedDevice)).thenReturn(config)
+        fragment.requestUpdateLayout(FragmentTypeModel.DeviceDetailsMainFragment)
+        assertThat(getDisplayedKeys()).containsExactly("key1", "key2")
+        val row = DeviceSettingConfigNodeModel.Item.BuiltinItem.CommonBuiltinItem(1, false, "key2")
+        config.value = DeviceSettingConfigModel(DeviceSettingLayout(listOf(row)), DeviceSettingLayout(), null)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertThat(getDisplayedKeys()).containsExactly("key2")
+        config.value = null
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertThat(getDisplayedKeys()).containsExactly("key1", "key2")
     }
 
     @Test

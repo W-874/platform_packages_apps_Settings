@@ -70,7 +70,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.withIndex
-import kotlinx.coroutines.launch
 
 /** Base class for bluetooth settings which makes the preference visibility/order configurable. */
 abstract class BluetoothDetailsConfigurableFragment :
@@ -83,6 +82,7 @@ abstract class BluetoothDetailsConfigurableFragment :
     private val metricsFeatureProvider = FeatureFactory.featureFactory.metricsFeatureProvider
     private val prefVisibility = mutableMapOf<String, MutableStateFlow<Boolean>>()
     private val uiJobs = mutableListOf<Job>()
+    private var layoutJob: Job? = null
 
     private lateinit var viewModel: BluetoothDeviceDetailsViewModel
 
@@ -154,6 +154,7 @@ abstract class BluetoothDetailsConfigurableFragment :
         if (prefKeyOrder == null) {
             return
         }
+        layoutJob?.cancel()
         val order =
             DeviceSettingLayout(
                 prefKeyOrder.mapIndexed { idx, prefKey ->
@@ -168,7 +169,10 @@ abstract class BluetoothDetailsConfigurableFragment :
     }
 
     fun requestUpdateLayout(fragmentType: FragmentTypeModel) {
-        lifecycleScope.launch { updateLayoutInternal(fragmentType) }
+        layoutJob?.cancel()
+        layoutJob = viewModel.observeNodes(fragmentType)
+            .onEach { updateLayoutInternal(it ?: originalDisplayOrder) }
+            .launchIn(viewLifecycleOwner.lifecycleScope)
     }
 
     private fun DeviceSettingLayout.traverse(
@@ -189,13 +193,7 @@ abstract class BluetoothDetailsConfigurableFragment :
         }
     }
 
-    private suspend fun updateLayoutInternal(fragmentType: FragmentTypeModel) {
-        val pageLayout =
-            viewModel.getNodes(fragmentType)
-                ?: run {
-                    constructLayout(originalDisplayOrder)
-                    return
-                }
+    private fun updateLayoutInternal(pageLayout: DeviceSettingLayout) {
         pageLayout.traverse { parent, settingItem ->
             if (settingItem is DeviceSettingConfigNodeModel.Item.BuiltinItem) {
                 findPreference<Preference>(settingItem.preferenceKey)?.let { pref ->
@@ -226,7 +224,7 @@ abstract class BluetoothDetailsConfigurableFragment :
 
         deviceSetting
             .onEach { logItemShown(prefKey, it != null) }
-            .launchIn(lifecycleScope)
+            .launchIn(viewLifecycleOwner.lifecycleScope)
             .also { uiJobs.add(it) }
         deviceSetting
             .withIndex()
@@ -242,7 +240,7 @@ abstract class BluetoothDetailsConfigurableFragment :
             }
             .map { it.value }
             .onEach { refreshAppProvidedPreference(container, prefOrder, it, settingId, highlight) }
-            .launchIn(lifecycleScope)
+            .launchIn(viewLifecycleOwner.lifecycleScope)
             .also { uiJobs.add(it) }
     }
 

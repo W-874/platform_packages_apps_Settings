@@ -32,9 +32,8 @@ import com.android.settingslib.bluetooth.devicesettings.shared.model.DeviceSetti
 import com.android.settingslib.bluetooth.devicesettings.shared.model.DeviceSettingModel
 import com.android.settingslib.bluetooth.devicesettings.shared.model.DeviceSettingStateModel
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -50,17 +49,13 @@ class BluetoothDeviceDetailsViewModel(
             viewModelScope,
         )
 
-    private val items =
-        viewModelScope.async(start = CoroutineStart.LAZY) {
-            deviceSettingRepository.getDeviceSettingsConfig(cachedDevice)
-        }
-
-    suspend fun getNodes(fragment: FragmentTypeModel): DeviceSettingLayout? =
-        when (fragment) {
-            is FragmentTypeModel.DeviceDetailsMainFragment -> items.await()?.mainItems
-            is FragmentTypeModel.DeviceDetailsMoreSettingsFragment ->
-                items.await()?.moreSettingsItems
-        }
+    fun observeNodes(fragment: FragmentTypeModel): Flow<DeviceSettingLayout?> =
+        deviceSettingRepository.observeDeviceSettingsConfig(cachedDevice).map { config ->
+            when (fragment) {
+                is FragmentTypeModel.DeviceDetailsMainFragment -> config?.mainItems
+                is FragmentTypeModel.DeviceDetailsMoreSettingsFragment -> config?.moreSettingsItems
+            }
+        }.distinctUntilChanged()
 
     fun getDeviceSetting(
         cachedDevice: CachedBluetoothDevice,

@@ -35,6 +35,7 @@ import com.android.settingslib.bluetooth.devicesettings.shared.model.DeviceSetti
 import com.android.settingslib.bluetooth.devicesettings.shared.model.ToggleModel
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -92,12 +93,11 @@ class BluetoothDeviceDetailsViewModelTest {
         testScope.runTest {
             val mainPageLayout =
                 DeviceSettingLayout(listOf(BUILTIN_SETTING_ITEM_1, BUILTIN_SETTING_ITEM_2))
-            `when`(repository.getDeviceSettingsConfig(cachedDevice))
-                .thenReturn(
-                    DeviceSettingConfigModel(mainPageLayout, DeviceSettingLayout(emptyList()), null)
-                )
+            `when`(repository.observeDeviceSettingsConfig(cachedDevice)).thenReturn(flowOf(
+                DeviceSettingConfigModel(mainPageLayout, DeviceSettingLayout(emptyList()), null)
+            ))
 
-            val keys = underTest.getNodes(FragmentTypeModel.DeviceDetailsMainFragment)
+            val keys = underTest.observeNodes(FragmentTypeModel.DeviceDetailsMainFragment).first()
 
             assertThat(keys).isSameInstanceAs(mainPageLayout)
         }
@@ -108,16 +108,11 @@ class BluetoothDeviceDetailsViewModelTest {
         testScope.runTest {
             val moreSettingsPageLayout =
                 DeviceSettingLayout(listOf(BUILTIN_SETTING_ITEM_1, BUILTIN_SETTING_ITEM_2))
-            `when`(repository.getDeviceSettingsConfig(cachedDevice))
-                .thenReturn(
-                    DeviceSettingConfigModel(
-                        DeviceSettingLayout(emptyList()),
-                        moreSettingsPageLayout,
-                        SETTING_ITEM_HELP,
-                    )
-                )
+            `when`(repository.observeDeviceSettingsConfig(cachedDevice)).thenReturn(flowOf(
+                DeviceSettingConfigModel(DeviceSettingLayout(emptyList()), moreSettingsPageLayout, SETTING_ITEM_HELP)
+            ))
 
-            val item = underTest.getNodes(FragmentTypeModel.DeviceDetailsMoreSettingsFragment)
+            val item = underTest.observeNodes(FragmentTypeModel.DeviceDetailsMoreSettingsFragment).first()
 
             assertThat(item).isSameInstanceAs(moreSettingsPageLayout)
         }
